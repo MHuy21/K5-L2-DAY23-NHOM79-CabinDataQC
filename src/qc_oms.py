@@ -268,6 +268,59 @@ def todo7(L, flag):
 # Tùy chọn (+)
 # ---------------------------------------------------------------------------
 
+def _visible(pt):
+    """Điểm pose Visible: có toạ độ, không Occluded, không Outside."""
+    return pt is not None and pt["x"] != "" and pt["occluded"] == "0" and pt["outside"] == "0"
+
+
+def _tam_box(bbox):
+    x, y, w, h = bbox
+    return x + w / 2, y + h / 2
+
+
+def _trong_box(diem, bbox):
+    x, y, w, h = bbox
+    return x <= diem[0] <= x + w and y <= diem[1] <= y + h
+
+
 def tuychon_oms_nang_cao(L, flag):
-    """(+) OMS nâng cao: seat theo hông, dây thiếu căn cứ, ghế trẻ em."""
-    return
+    """(+) OMS nâng cao.
+
+    - seat_theo_hong: trung điểm hông (pose 12-13) nằm ở ghế khác với nhãn seat của person.
+    - belt_khong_can_cu: belt=fastened mà cả hai vai (pose 6, 7) đều không Visible, tức không có
+      căn cứ nhìn thấy dây. Ca bị che chân nhưng vai vẫn thấy dây là hợp lệ nên không bị cờ.
+    - ghe_tre_lech: person nằm trong box child_seat nhưng seat khác seat của ghế trẻ em.
+    - ghe_tre_khong_tre (mức thấp): child_seat không có person nào ngồi (theo seat hoặc theo vị trí).
+      Chưa biết ghế trống thật hay thiếu nhãn trẻ, phải mở ảnh mới quyết.
+    """
+    ten = L["ten_lop"]
+    for image_id, anns in L["anh"].items():
+        persons = [a for a in anns if ten[a["category_id"]] == "person"]
+        ghe_tre = [a for a in anns if ten[a["category_id"]] == "child_seat"]
+
+        for p in persons:
+            at = p.get("attributes", {})
+            seat = at.get("seat", "")
+
+            seat_hong = _seat_theo_hong(L, p["id"])
+            if seat and seat_hong and seat_hong != seat:
+                flag("oms", image_id, f"ann={p['id']}", "seat_theo_hong", "tb", "Bài 1",
+                     f"nhãn seat={seat} nhưng trung điểm hông ở {seat_hong}")
+
+            pts = L["pose"].get(p["id"], {})
+            if at.get("belt") == "fastened" and pts and not _visible(pts.get(6)) and not _visible(pts.get(7)):
+                flag("oms", image_id, f"ann={p['id']}", "belt_khong_can_cu", "tb", "Bài 2",
+                     "belt=fastened nhưng cả hai vai (6, 7) không Visible, không có căn cứ nhìn thấy dây")
+
+        for cs in ghe_tre:
+            seat_cs = cs.get("attributes", {}).get("seat", "")
+            ngoi = [p for p in persons if _trong_box(_tam_box(p["bbox"]), cs["bbox"])]
+            for p in ngoi:
+                seat_p = p.get("attributes", {}).get("seat", "")
+                if seat_p and seat_cs and seat_p != seat_cs:
+                    flag("oms", image_id, f"ann={p['id']};{cs['id']}", "ghe_tre_lech", "tb", "Bài 1",
+                         f"person seat={seat_p} nằm trong box ghế trẻ em seat={seat_cs}")
+            cung_ghe = any(p.get("attributes", {}).get("seat") == seat_cs for p in persons)
+            if not ngoi and not cung_ghe:
+                flag("oms", image_id, f"ann={cs['id']}", "ghe_tre_khong_tre", "thap", "Bài 1",
+                     f"ghế trẻ em {seat_cs} không có person: ghế trống hay thiếu nhãn trẻ, mở ảnh để quyết")
