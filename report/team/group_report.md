@@ -1,6 +1,6 @@
 # Hồ sơ gói dữ liệu cabin GĐ2 — Ô 4: QC tự động (lô CAB-B01)
 
-Người lập: A và B (MSSV xem `TEAM.md`)   Ngày: 2026-12-09   Guideline: Day21-DMS Gán nhãn và kiểm tra · Day22-OMS và kiểm tra
+Người lập: Dương Mạnh Huy (2A202603301) và Phạm Minh Quân (2A202603307)   Ngày: 2026-12-09   Guideline: Day21-DMS Gán nhãn và kiểm tra · Day22-OMS và kiểm tra
 
 > Số liệu lấy từ `ket-qua/report_CAB-B01.csv` (69 cờ) và `ket-qua/issue_list.csv` (47 issue).
 
