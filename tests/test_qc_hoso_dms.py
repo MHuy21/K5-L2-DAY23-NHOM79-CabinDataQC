@@ -3,8 +3,10 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import kiem_cabin
 import qc_dms_su_kien
 import qc_hoso
 
@@ -233,6 +235,41 @@ class Todo4EarTest(unittest.TestCase):
     def test_threshold_is_per_clip(self):
         glasses = self.lot(open_h=2.1, low=[(50, 80, 0.5, 0.5)])                  # clip median 0.21, real dip 0.05
         self.assertEqual(self.rules(glasses), [("ear_vs_nhan", "50-80")])
+
+
+class IdentityTest(unittest.TestCase):
+    @staticmethod
+    def lot(*rows):
+        return {"manifest": [{"file": f, "ghi_chu": g} for f, g in rows]}
+
+    def rules(self, *rows):
+        return [(f[1], f[2], f[3]) for f in run(qc_hoso.tuychon_danh_tinh_nang_cao, self.lot(*rows))]
+
+    def test_five_wrong_rows_give_five_flags(self):
+        got = self.rules(("tran.thi.binh_dms03.mp4", ""),                    # lowercase dotted name
+                         ("nguyen_van_an_ngap.mp4", ""),                       # common surname, lowercase
+                         ("cab_2078.mp4", "bãi thử 21.0131, 105.7768"),         # coordinates without "GPS"
+                         ("cab_2276.mp4", "xe 30A-512.34, cửa trái"),            # plate with dots
+                         ("cab_2277.mp4", "biển 51F 123.45"))                    # plate with a space
+        self.assertEqual(got, [("tran.thi.binh_dms03.mp4", "file", "danh_tinh_ten_nang_cao"),
+                               ("nguyen_van_an_ngap.mp4", "file", "danh_tinh_ten_nang_cao"),
+                               ("cab_2078.mp4", "ghi_chu", "danh_tinh_gps_nang_cao"),
+                               ("cab_2276.mp4", "ghi_chu", "danh_tinh_bien_so"),
+                               ("cab_2277.mp4", "ghi_chu", "danh_tinh_bien_so")])
+
+    def test_five_right_rows_give_no_flags(self):
+        self.assertEqual(self.rules(("cab_2019.mp4", "GPS tắt khi thu"),         # GPS off: no location leaked
+                                    ("cab_2033.mp4", "phiếu gửi sau"),
+                                    ("cab_2275.mp4", "đã đồng ý miệng"),
+                                    ("cab_2006.mp4", "GPS 10.7769,106.7009"),   # labelled GPS: starter rule's job
+                                    ("syn_0001.png", "xe 30 phút, cửa trái 2.5 m")), [])
+
+    def test_starter_flags_gps_with_coordinates_but_not_gps_off(self):
+        with patch.object(kiem_cabin, "FLAGS", []):
+            kiem_cabin.hoso_danh_tinh_co_ban(self.lot(("cab_2019.mp4", "GPS tắt khi thu"),
+                                                      ("cab_2006.mp4", "GPS 10.7769,106.7009"),
+                                                      ("Le_Thi_Hoa_dms02.mp4", "")))
+            self.assertEqual([f["doi_tuong"] for f in kiem_cabin.FLAGS], ["cab_2006.mp4", "Le_Thi_Hoa_dms02.mp4"])
 
 
 if __name__ == "__main__":

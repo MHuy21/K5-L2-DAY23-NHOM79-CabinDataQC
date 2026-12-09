@@ -74,8 +74,9 @@ def nap_lo(lo):
 # ĐÃ CÓ SẴN — bản cơ bản theo video
 # =====================================================================
 def hoso_danh_tinh_co_ban(L):
-    """Video Day 23 · chặng 2: check_danh_tinh.py. Chỉ bắt dạng Ho_Ten và chữ GPS."""
-    bt = re.compile(r"[A-Z][a-z]+_[A-Z][a-z]+|GPS|gps")
+    """Video Day 23 · chặng 2: check_danh_tinh.py. Bắt dạng Ho_Ten và GPS KÈM tọa độ.
+    Bản video cờ mọi chữ "GPS", nên cờ nhầm ca "GPS tắt" (không có tọa độ thì không lộ vị trí) — đã siết lại."""
+    bt = re.compile(r"[A-Z][a-z]+_[A-Z][a-z]+|(?:GPS|gps)\D{0,20}-?\d+\.\d{3,}")
     for r in L["manifest"]:
         if bt.search(r["file"] + " " + r["ghi_chu"]):
             flag("hoso", r["file"], "file+ghi_chu", "danh_tinh", "cao", "Ô 2", "DANH TINH")
