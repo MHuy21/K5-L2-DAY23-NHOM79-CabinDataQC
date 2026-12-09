@@ -74,5 +74,54 @@ class Todo1ConsentTest(unittest.TestCase):
         self.assertEqual(len(run(qc_hoso.todo1, lot)), 1)
 
 
+class Todo2SplitMatrixTest(unittest.TestCase):
+    NGUOI = {"P1": {"phu_kien": "kinh"}, "P2": {"phu_kien": "khong"}}
+    MUC_TIEU = {"muc_tieu_moi_o": 2, "hang": ["kinh", "khong"], "cot": ["ngay", "ham"]}
+
+    def lot(self, manifest, chia_tap):
+        return {"manifest": manifest, "chia_tap": chia_tap, "nguoi": self.NGUOI, "muc_tieu": self.MUC_TIEU}
+
+    @staticmethod
+    def real(file, person, light):
+        return {"file": file, "person_id": person, "source": "real", "light": light}
+
+    @staticmethod
+    def synth(file):
+        return {"file": file, "person_id": "S1", "source": "synth", "light": "ngay"}
+
+    def full_matrix(self):
+        return [self.real(f"k{i}{light}.mp4", "P1", light) for i in (1, 2) for light in ("ngay", "ham")] + \
+               [self.real(f"n{i}{light}.mp4", "P2", light) for i in (1, 2) for light in ("ngay", "ham")]
+
+    def test_five_wrong_cases_give_five_flags(self):
+        manifest = [self.real("a.mp4", "P1", "ngay"), self.real("b.mp4", "P1", "ngay"),
+                    self.synth("s1.png"), self.synth("s2.png")]
+        flags = run(qc_hoso.todo2, self.lot(manifest, {"a.mp4": "train", "b.mp4": "test",   # P1 leaks
+                                                       "s1.png": "test", "s2.png": "test"}))  # synth in test
+        rules = [f[3] for f in flags]
+        self.assertEqual(rules.count("ro_ri_nguoi"), 1)
+        self.assertEqual(rules.count("synth_trong_test"), 2)
+        # P1 has 2 real clips in ngay and none in ham, P2 has none: 4 cells below the target of 2 -> 3 flagged
+        self.assertEqual([f[2] for f in flags if f[3] == "o_thieu"], ["kinh|ham", "khong|ngay", "khong|ham"])
+        self.assertEqual(len(flags), 6)
+
+    def test_valid_lot_gives_no_flags(self):
+        manifest = self.full_matrix() + [self.synth("s1.png"), self.synth("s2.png")]
+        chia_tap = {r["file"]: "train" for r in manifest}
+        self.assertEqual(run(qc_hoso.todo2, self.lot(manifest, chia_tap)), [])
+
+    def test_synthetic_person_in_both_splits_is_not_a_leak(self):
+        manifest = self.full_matrix() + [self.synth("s1.png"), self.synth("s2.png")]
+        chia_tap = {r["file"]: "train" for r in manifest}
+        chia_tap["s2.png"] = "val"
+        self.assertEqual(run(qc_hoso.todo2, self.lot(manifest, chia_tap)), [])
+
+    def test_matrix_counts_real_clips_only(self):
+        manifest = self.full_matrix()[:-1] + [self.synth("s1.png")]        # drops one khong|ham clip (last one)
+        chia_tap = {r["file"]: "train" for r in manifest}
+        flags = run(qc_hoso.todo2, self.lot(manifest, chia_tap))
+        self.assertEqual([(f[1], f[2], f[3]) for f in flags], [("ma_tran", "khong|ham", "o_thieu")])
+
+
 if __name__ == "__main__":
     unittest.main()

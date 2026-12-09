@@ -47,8 +47,36 @@ def todo1(L, flag):
 
 
 def todo2(L, flag):
-    """TODO-2: chia tập và ma trận phủ."""
-    return
+    """TODO-2 (Ô 1, Ô 3): chia tập và ma trận phủ.
+
+    a) synth_trong_test : file synthetic nằm ở tập test (doi_tuong = tên file, vi_tri = split).
+    b) ro_ri_nguoi      : người THẬT có clip ở cả train và test (doi_tuong = person_id, vi_tri = split).
+       Người synthetic không xét: ảnh synthetic ở test đã bị cờ ở (a).
+    c) o_thieu          : đếm clip THẬT theo (phụ kiện của người, light); ô nào dưới muc_tieu_moi_o
+       thì báo doi_tuong = ma_tran, vi_tri = "<phu_kien>|<light>" (kể cả ô 0 clip).
+    """
+    real = {r["file"]: r for r in L["manifest"] if r["source"] == "real"}
+    synth = {r["file"] for r in L["manifest"] if r["source"] != "real"}
+    tap_cua = {}                                    # person_id thật -> {split}
+    for file, split in L["chia_tap"].items():
+        if split == "test" and file in synth:
+            flag("hoso", file, "split", "synth_trong_test", "cao", "Ô 3", "ảnh synthetic nằm trong tập test")
+        if file in real:
+            tap_cua.setdefault(real[file]["person_id"], set()).add(split)
+    for person, taps in sorted(tap_cua.items()):
+        if {"train", "test"} <= taps:
+            flag("hoso", person, "split", "ro_ri_nguoi", "cao", "Ô 3", "người có clip ở cả train và test")
+
+    mt = L["muc_tieu"]
+    dem = {(h, c): 0 for h in mt["hang"] for c in mt["cot"]}
+    for r in real.values():
+        nguoi = L["nguoi"].get(r["person_id"])
+        if nguoi and (nguoi["phu_kien"], r["light"]) in dem:
+            dem[nguoi["phu_kien"], r["light"]] += 1
+    for (h, c), n in dem.items():
+        if n < mt["muc_tieu_moi_o"]:
+            flag("hoso", "ma_tran", f"{h}|{c}", "o_thieu", "tb", "Ô 1",
+                 f"ô {h} × {c}: {n} clip thật < mục tiêu {mt['muc_tieu_moi_o']}")
 
 
 def tuychon_danh_tinh_nang_cao(L, flag):
