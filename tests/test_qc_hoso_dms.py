@@ -172,5 +172,68 @@ class Todo3EventVsFrameTest(unittest.TestCase):
         self.assertEqual(self.rules(lot), [])
 
 
+class Todo4EarTest(unittest.TestCase):
+    """EAR = vertical gap h / horizontal width 10, so h=3 gives 0.30 (open) and h=0.5 gives 0.05 (closed)."""
+    EYES = {"mattrai": (14, 18, (15, 21), (17, 19)), "matphai": (22, 26, (23, 29), (25, 27))}
+
+    @classmethod
+    def eye_rows(cls, clip, frame, eye, h, outside="0"):
+        khoe_a, khoe_b, cap1, cap2 = cls.EYES[eye]
+        pts = {khoe_a: (100, 100), khoe_b: (110, 100),
+               cap1[0]: (103, 100 - h / 2), cap1[1]: (103, 100 + h / 2),
+               cap2[0]: (107, 100 - h / 2), cap2[1]: (107, 100 + h / 2)}
+        return [{"clip": clip, "frame": str(frame), "point_id": str(p), "x": str(x), "y": str(y),
+                 "outside": outside, "occluded": "0"} for p, (x, y) in pts.items()]
+
+    def lot(self, n=400, open_h=3.0, low=(), labels=()):
+        """low: (start, end, left_h, right_h) EAR overrides; labels: (start, end, eye_label) overrides."""
+        eye = {f: "open" for f in range(n)}
+        for a, b, v in labels:
+            eye.update({f: v for f in range(a, b + 1)})
+        hs = {f: {"mattrai": open_h, "matphai": open_h} for f in range(n)}
+        for a, b, hl, hr in low:
+            for f in range(a, b + 1):
+                hs[f] = {"mattrai": hl, "matphai": hr}
+        diem = {}
+        for f in range(n):
+            diem[("c", f)] = self.eye_rows("c", f, "mattrai", hs[f]["mattrai"]) + \
+                             self.eye_rows("c", f, "matphai", hs[f]["matphai"])
+        return {"frames": {"c": [{"clip": "c", "frame": str(f), "eye": eye[f]} for f in range(n)]}, "diem": diem}
+
+    def rules(self, lot):
+        return [(f[3], f[2]) for f in run(qc_dms_su_kien.todo4, lot)]
+
+    def test_five_wrong_cases_give_five_flags(self):
+        lot = self.lot(low=[(20, 30, 0.5, 3.0),      # left eye only
+                            (60, 70, 3.0, 0.5),      # right eye only
+                            (100, 120, 0.5, 0.5),    # both eyes
+                            (150, 154, 0.5, 0.5),    # exactly 5 frames
+                            (200, 260, 1.0, 1.0)])   # EAR 0.10, still below 45% of 0.30
+        self.assertEqual(self.rules(lot), [("ear_vs_nhan", r) for r in ("20-30", "60-70", "100-120", "150-154", "200-260")])
+
+    def test_five_right_cases_give_no_flags(self):
+        glasses = self.lot(open_h=2.1)                                           # 1 steady low EAR, glasses
+        self.assertEqual(self.rules(glasses), [])
+        cases = {
+            "short dip": self.lot(low=[(50, 53, 0.5, 0.5)]),                      # 4 frames < 5
+            "label closed": self.lot(low=[(50, 80, 0.5, 0.5)], labels=[(50, 80, "closed")]),
+            "label half": self.lot(low=[(50, 80, 1.0, 1.0)], labels=[(50, 80, "half")]),
+            "above threshold": self.lot(low=[(50, 80, 1.5, 1.5)]),                # EAR 0.15 = 50% of 0.30
+        }
+        for name, lot in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.rules(lot), [])
+
+    def test_missing_points_do_not_break_or_raise(self):
+        lot = self.lot()
+        for f in range(50, 60):                        # eye points outside the frame: no EAR available
+            lot["diem"][("c", f)] = [dict(r, outside="1") for r in lot["diem"][("c", f)]]
+        self.assertEqual(self.rules(lot), [])
+
+    def test_threshold_is_per_clip(self):
+        glasses = self.lot(open_h=2.1, low=[(50, 80, 0.5, 0.5)])                  # clip median 0.21, real dip 0.05
+        self.assertEqual(self.rules(glasses), [("ear_vs_nhan", "50-80")])
+
+
 if __name__ == "__main__":
     unittest.main()

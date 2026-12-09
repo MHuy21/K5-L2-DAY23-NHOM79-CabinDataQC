@@ -5,8 +5,10 @@ Mỗi hàm nhận (L, flag): L là lô đã nạp bởi kiem_cabin.nap_lo, flag 
 """
 
 
-from cabin_chuan import GIA_TRI, SO_FRAME_TOI_THIEU
-from qc_chung import gop_frame
+import statistics
+
+from cabin_chuan import GIA_TRI, SO_FRAME_TOI_THIEU, ear_mat
+from qc_chung import gop_frame, diem_dung_duoc
 
 # loại sự kiện -> (cột nhãn frame, giá trị nhãn tương ứng)
 DOAN_OPEN_TOI_THIEU = 5     # đoạn eye=open trong sự kiện eyes_closed phải >= 5 frame mới báo (như TODO-4)
@@ -85,9 +87,44 @@ def todo3(L, flag):
                      f"nhãn {cot} ngoài {hop_le} ở {a}-{b}")
 
 
+TY_LE_EAR_NHAM = 0.45        # EAR dưới 45% mức mở của chính clip là mắt nhắm/gần nhắm
+DOAN_EAR_TOI_THIEU = 5       # đoạn tối thiểu (frame)
+MAU_EAR_TOI_THIEU = 10       # cần ít nhất ngần này frame eye=open có EAR để ước lượng mức mở
+
+
 def todo4(L, flag):
-    """TODO-4: EAR theo từng clip."""
-    return
+    """TODO-4 (DMS × Bài 3): EAR đối chiếu nhãn eye, ngưỡng RIÊNG theo từng clip và từng mắt.
+
+    - EAR mỗi mắt tính bằng ear_mat() trên các điểm không Outside (mattrai 14–21, matphai 22–29).
+    - Mức "mắt mở" của clip = trung vị EAR ở các frame eye=open của chính clip, mỗi mắt một mức riêng.
+    - Cờ ear_vs_nhan: đoạn >= 5 frame eye=open mà EAR của một mắt < 45% mức mở. Hai mắt cùng lệch ở
+      cùng đoạn thì gộp thành một cờ. Người đeo kính có EAR lúc mở thấp hơn nhưng ổn định, nên mức mở
+      theo clip không cờ nhầm cả clip như ngưỡng chung 0,2.
+    Mỗi cờ là một câu hỏi: nhãn sai (mắt nhắm thật) hay điểm Bài 3 sai (lóa kính)? -> mở video/ear.
+    """
+    for clip, frames in L["frames"].items():
+        mo = [int(r["frame"]) for r in frames if r["eye"] == "open"]
+        ear = {m: {} for m in ("mattrai", "matphai")}         # mắt -> {frame: EAR}
+        for f in mo:
+            diem = diem_dung_duoc(L, clip, f)
+            for m in ear:
+                v = ear_mat(diem, m)
+                if v is not None:
+                    ear[m][f] = v
+        lech = {}                                               # frame -> tên các mắt lệch
+        for m, theo_frame in ear.items():
+            if len(theo_frame) < MAU_EAR_TOI_THIEU:
+                continue
+            nguong = TY_LE_EAR_NHAM * statistics.median(theo_frame.values())
+            for a, b in gop_frame([f for f, v in theo_frame.items() if v < nguong]):
+                if b - a + 1 >= DOAN_EAR_TOI_THIEU:
+                    for f in range(a, b + 1):
+                        lech.setdefault(f, set()).add(m)
+        for a, b in gop_frame(lech):
+            mat = sorted({m for f in range(a, b + 1) for m in lech.get(f, ())})
+            flag("dms", clip, f"{a}-{b}", "ear_vs_nhan", "tb", "DMS × Bài 3",
+                 f"eye=open nhưng EAR < {TY_LE_EAR_NHAM:.0%} mức mở của clip ({', '.join(mat)}): "
+                 "nhãn sai hay điểm sai?")
 
 
 def tuychon_dms_mar_kich_ban(L, flag):
