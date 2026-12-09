@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import qc_dms_su_kien
 import qc_hoso
 
 
@@ -121,6 +122,54 @@ class Todo2SplitMatrixTest(unittest.TestCase):
         chia_tap = {r["file"]: "train" for r in manifest}
         flags = run(qc_hoso.todo2, self.lot(manifest, chia_tap))
         self.assertEqual([(f[1], f[2], f[3]) for f in flags], [("ma_tran", "khong|ham", "o_thieu")])
+
+
+class Todo3EventVsFrameTest(unittest.TestCase):
+    @staticmethod
+    def lot(clip, events, **labels):
+        """Clip of 400 frames; labels: field -> list of (start, end, value) overriding the defaults."""
+        default = {"eye": "open", "mouth": "closed", "head": "front", "gaze": "road"}
+        frames = [dict(default, clip=clip, frame=str(f)) for f in range(400)]
+        for field, spans in labels.items():
+            for a, b, v in spans:
+                for f in range(a, b + 1):
+                    frames[f][field] = v
+        evs = [{"row": str(i + 2), "clip": clip, "event": e, "start": str(s), "end": str(t)}
+               for i, (e, s, t) in enumerate(events)]
+        return {"frames": {clip: frames}, "events": {clip: evs}}
+
+    def rules(self, lot):
+        return [(f[3], f[2]) for f in run(qc_dms_su_kien.todo3, lot)]
+
+    def test_five_wrong_cases_give_five_flags(self):
+        lot = self.lot("c1", [("yawn", 200, 260),                       # labels are 50 frames earlier
+                              ("eyes_closed", 300, 340),                # eye=open in 320-340
+                              ("eyes_closed", 10, 40), ("eyes_closed", 20, 50)],   # overlapping events
+                       mouth=[(100, 160, "yawn")], eye=[(300, 319, "closed"), (10, 50, "closed")],
+                       gaze=[(350, 399, "phone"), (5, 6, "")])           # phone run with no event; empty label
+        got = self.rules(lot)
+        self.assertCountEqual(got, [("su_kien_vs_frame", "200-260"), ("frame_thieu_su_kien", "100-160"),
+                                    ("su_kien_vs_frame", "320-340"), ("chong_lan", "10-50"),
+                                    ("frame_thieu_su_kien", "350-399"), ("gia_tri_khong_hop_le", "5-6")])
+
+    def test_five_right_cases_give_no_flags(self):
+        lot = self.lot("c2", [("yawn", 100, 160), ("eyes_closed", 200, 230), ("phone", 300, 340),
+                              ("eyes_closed", 10, 13), ("yawn", 350, 399)],
+                       mouth=[(100, 160, "yawn"), (350, 399, "yawn")], eye=[(200, 230, "closed")],
+                       gaze=[(300, 340, "phone")])
+        self.assertEqual(self.rules(lot), [])
+
+    def test_short_open_gap_at_event_edge_is_not_flagged(self):
+        lot = self.lot("c3", [("eyes_closed", 50, 80)], eye=[(50, 76, "closed")])   # open only 77-80 (4 frames)
+        self.assertEqual(self.rules(lot), [])
+
+    def test_inverted_event_still_covers_its_frames(self):
+        lot = self.lot("c4", [("phone", 239, 100)], gaze=[(100, 239, "phone")])
+        self.assertEqual(self.rules(lot), [])
+
+    def test_short_closed_run_without_event_is_a_blink(self):
+        lot = self.lot("c5", [], eye=[(100, 110, "closed")])                          # 11 frames < 16
+        self.assertEqual(self.rules(lot), [])
 
 
 if __name__ == "__main__":
