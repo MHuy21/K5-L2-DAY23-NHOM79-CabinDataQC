@@ -7,7 +7,7 @@ Mỗi hàm nhận (L, flag): L là lô đã nạp bởi kiem_cabin.nap_lo, flag 
 
 import statistics
 
-from cabin_chuan import GIA_TRI, SO_FRAME_TOI_THIEU, ear_mat
+from cabin_chuan import GIA_TRI, SO_FRAME_TOI_THIEU, ear_mat, mar
 from qc_chung import gop_frame, diem_dung_duoc
 
 # loại sự kiện -> (cột nhãn frame, giá trị nhãn tương ứng)
@@ -127,6 +127,48 @@ def todo4(L, flag):
                  "nhãn sai hay điểm sai?")
 
 
+MAR_CAO = 0.5                # ngáp ~0,97; nói chuyện <= ~0,3; môi đóng ~0,06 (đo trên lô luyện và lô chấm)
+DOAN_MAR_TOI_THIEU = 10      # đoạn MAR cao tối thiểu (frame) mà mouth không phải yawn
+
+
+def _ky_vong(chuoi):
+    """'eyes_closed=1;yawn=1' -> {'eyes_closed': 1, 'yawn': 1}; '-' hoặc rỗng -> {}."""
+    out = {}
+    for phan in chuoi.split(";"):
+        ten, _, so = phan.partition("=")
+        if so.strip().isdigit():
+            out[ten.strip()] = int(so)
+    return out
+
+
 def tuychon_dms_mar_kich_ban(L, flag):
-    """(+) MAR và số sự kiện theo kịch bản."""
-    return
+    """(+) MAR và số sự kiện theo kịch bản (mã điểm cộng mar_vs_nhan, lech_kich_ban).
+
+    - mar_vs_nhan  : MAR môi trong (42/46, 44/48) >= 0,5 liên tục >= 10 frame mà mouth khác yawn
+                     -> có thể bỏ sót nhãn ngáp (hoặc nói to, hợp lệ): báo đoạn a-b, người kiểm mở video.
+    - lech_kich_ban: số sự kiện từng loại trong events.csv khác su_kien_ky_vong của kịch bản (manifest ->
+                     kich_ban.csv) -> cờ cấp clip (vi_tri để trống).
+    """
+    kich_ban_cua = {r["file"].rsplit(".", 1)[0]: r["scenario"] for r in L["manifest"]}
+    for clip, frames in L["frames"].items():
+        cao = []
+        for r in frames:
+            v = mar(diem_dung_duoc(L, clip, int(r["frame"])))
+            if v is not None and v >= MAR_CAO and r["mouth"] != "yawn":
+                cao.append(int(r["frame"]))
+        for a, b in gop_frame(cao):
+            if b - a + 1 >= DOAN_MAR_TOI_THIEU:
+                flag("dms", clip, f"{a}-{b}", "mar_vs_nhan", "tb", "DMS",
+                     f"MAR >= {MAR_CAO} trong {b - a + 1} frame nhưng mouth không phải yawn")
+
+        kb = L["kich_ban"].get(kich_ban_cua.get(clip, ""))
+        if kb is None:
+            continue
+        mong, co = _ky_vong(kb["su_kien_ky_vong"]), {}
+        for e in L["events"].get(clip, []):
+            co[e["event"]] = co.get(e["event"], 0) + 1
+        khac = [f"{t}: kỳ vọng {mong.get(t, 0)}, có {co.get(t, 0)}"
+                for t in sorted(set(mong) | set(co)) if mong.get(t, 0) != co.get(t, 0)]
+        if khac:
+            flag("dms", clip, "", "lech_kich_ban", "tb", "DMS",
+                 f"kịch bản {kb['scenario']} ({kb['su_kien_ky_vong']}): " + "; ".join(khac))

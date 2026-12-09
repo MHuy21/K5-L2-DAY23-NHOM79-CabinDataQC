@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+from collections import defaultdict
 from pathlib import Path
 from unittest.mock import patch
 
@@ -270,6 +271,71 @@ class IdentityTest(unittest.TestCase):
                                                       ("cab_2006.mp4", "GPS 10.7769,106.7009"),
                                                       ("Le_Thi_Hoa_dms02.mp4", "")))
             self.assertEqual([f["doi_tuong"] for f in kiem_cabin.FLAGS], ["cab_2006.mp4", "Le_Thi_Hoa_dms02.mp4"])
+
+
+class MarScenarioTest(unittest.TestCase):
+    """MAR = vertical gap h / mouth width 10, so h=9.7 gives 0.97 (yawn) and h=0.6 gives 0.06 (closed)."""
+    KB = {"DMS-01": {"scenario": "DMS-01", "su_kien_ky_vong": "yawn=2"},
+          "DMS-04": {"scenario": "DMS-04", "su_kien_ky_vong": "eyes_closed=1;yawn=1"},
+          "DMS-05": {"scenario": "DMS-05", "su_kien_ky_vong": "-"}}
+
+    def lot(self, mouth_h, scenario="DMS-05", events=(), n=300):
+        """mouth_h: frame -> mouth opening height (default 0.6); mouth label = yawn where height > 5."""
+        frames, diem = [], defaultdict(list)
+        for f in range(n):
+            h = mouth_h.get(f, 0.6)
+            frames.append({"clip": "c", "frame": str(f), "mouth": "yawn" if h > 5 else "closed"})
+            for pid, (x, y) in {42: (100, 100), 46: (110, 100), 44: (105, 100 - h / 2), 48: (105, 100 + h / 2)}.items():
+                diem[("c", f)].append({"point_id": str(pid), "x": str(x), "y": str(y), "outside": "0", "occluded": "0"})
+        evs = [{"row": str(i + 2), "clip": "c", "event": e, "start": "0", "end": "40"} for i, e in enumerate(events)]
+        return {"frames": {"c": frames}, "diem": diem, "events": {"c": evs}, "kich_ban": self.KB,
+                "manifest": [{"file": "c.mp4", "scenario": scenario}]}
+
+    def mar_flags(self, lot):
+        return [f[2] for f in run(qc_dms_su_kien.tuychon_dms_mar_kich_ban, lot) if f[3] == "mar_vs_nhan"]
+
+    def scenario_flags(self, lot):
+        return [f for f in run(qc_dms_su_kien.tuychon_dms_mar_kich_ban, lot) if f[3] == "lech_kich_ban"]
+
+    def test_wide_open_mouth_not_labelled_yawn_is_flagged(self):
+        lot = self.lot({f: 4.0 for f in range(100, 120)})                   # MAR 0.4: below the threshold
+        self.assertEqual(self.mar_flags(lot), [])
+        lot = self.lot({f: 4.9 for f in range(100, 120)})                   # MAR 0.49, label closed: below
+        self.assertEqual(self.mar_flags(lot), [])
+        lot = self.lot({f: 5.0 for f in range(100, 120)})                   # MAR 0.5 exactly, label closed
+        self.assertEqual(self.mar_flags(lot), ["100-119"])
+
+    def test_five_wrong_cases_give_five_flags(self):
+        spans = [(10, 19), (40, 60), (80, 89), (120, 150), (200, 230)]      # each >= 10 frames, MAR 0.5, label closed
+        lot = self.lot({f: 5.0 for a, b in spans for f in range(a, b + 1)})
+        self.assertEqual(self.mar_flags(lot), [f"{a}-{b}" for a, b in spans])
+
+    def test_five_right_cases_give_no_mar_flags(self):
+        mouth = {}
+        mouth.update({f: 5.0 for f in range(10, 18)})                       # only 8 frames
+        mouth.update({f: 9.7 for f in range(40, 80)})                       # properly labelled yawn
+        mouth.update({f: 2.9 for f in range(100, 160)})                     # talking, MAR 0.29
+        mouth.update({f: 4.99 for f in range(200, 260)})                    # just below the threshold
+        self.assertEqual(self.mar_flags(self.lot(mouth)), [])
+        self.assertEqual(self.mar_flags(self.lot({})), [])                  # closed all along
+
+    def test_scenario_count_mismatch_is_a_clip_level_flag(self):
+        wrong = [self.lot({}, "DMS-01", ["yawn"]),                          # expects 2, has 1
+                 self.lot({}, "DMS-01", ["yawn", "yawn", "yawn"]),          # expects 2, has 3
+                 self.lot({}, "DMS-05", ["eyes_closed"]),                   # expects none
+                 self.lot({}, "DMS-04", ["yawn"]),                          # missing eyes_closed
+                 self.lot({}, "DMS-04", ["yawn", "eyes_closed", "phone"])]  # unexpected phone
+        for lot in wrong:
+            flags = self.scenario_flags(lot)
+            self.assertEqual(len(flags), 1)
+            self.assertEqual(flags[0][2], "")                              # empty vi_tri = clip level
+
+    def test_matching_scenario_gives_no_flag(self):
+        right = [self.lot({}, "DMS-01", ["yawn", "yawn"]), self.lot({}, "DMS-05", []),
+                 self.lot({}, "DMS-04", ["yawn", "eyes_closed"]), self.lot({}, "NOPE", ["phone"]),
+                 self.lot({}, "DMS-04", ["eyes_closed", "yawn"])]
+        for lot in right:
+            self.assertEqual(self.scenario_flags(lot), [])
 
 
 if __name__ == "__main__":
