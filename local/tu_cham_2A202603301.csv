@@ -1,0 +1,11 @@
+nhom_ky_nang,buoi,diem_1_den_3,bang_chung (1 câu),viec_cu_the_truoc_Day24
+"Thu thập (theo yêu cầu, theo lỗi model, dataset công khai)",Day 16,3,Tìm thêm ảnh có người nhỏ bị bỏ sót,Tìm thêm ảnh chứa người nhỏ mà mô hình đã bỏ sót. So sánh cách tìm của nhóm với chọn ngẫu nhiên.
+Synthetic & domain gap,Day 17–18,3,Day17: Dữ liệu mô phỏng và ảnh AI; Day18: Domain gap và augmentation,"Day17: nhận một lô ảnh sinh bằng CARLA theo kịch bản ""người băng qua đường trước xe buýt, đêm mưa"". Đánh giá lô đó, rồi tự sinh thêm ảnh bằng AI cho những tình huống còn thiếu và gán nhãn;  Day18:Dùng ảnh đường thật và ảnh mô phỏng (synthetic) từ CARLA để cải thiện khả năng phát hiện car và person của YOLO26n trên ảnh thật.
+
+Rà nhãn 24 ảnh thật để so cấu hình (test_real) và 30 ảnh thật để train. YOLO26x đã gán nhãn sơ bộ.
+Chạy hai baseline (mốc so sánh), một lượt chỉ dùng ảnh thật và một lượt chỉ dùng ảnh mô phỏng.
+Trộn hai nguồn ảnh và thử augmentation (biến đổi ảnh huấn luyện)."
+Pipeline & active learning,Day 19,3,Active learning: tự xây model phát hiện xe và người,"Gán nhãn một bộ test cố định, chọn ảnh và huấn luyện YOLO26. Sau vòng đầu, model chọn những ảnh mà nó dự đoán kém chắc chắn để bạn kiểm và sửa nhãn."
+Road elements & SVM,Day 20,3,Dựng một quy trình gán nhãn hoàn chỉnh trên video lái xe: pre-label → gán độc lập → đo đồng thuận → xử lý ca khó → cập nhật guideline có kiểm duyệt → QA → quyết định ✓ Release / ⏸ Hold / ↻ Rework.,"Chọn 4–5 lớp có trong clip và ghi rõ trong guideline. Dùng cùng các lớp đã chọn cho cả hai vòng trên những clip phải nộp. Bỏ qua các lớp ngoài phạm vi nhóm đã chọn, xe và người."
+Gán nhãn DMS & OMS,Day 21–22,2,"Dùng quy ước nhãn DMS/OMS để kiểm lô CAB-B01: EAR/MAR theo nhãn mắt/miệng, trái/phải tính theo ảnh, can_review của trẻ không phải lỗi; mở được 69/69 cờ bằng xem.py","Tự gán nhãn lại vài clip DMS (gaze, half) và vài ảnh OMS (belt=unknown) vì script chưa kiểm hai loại nhãn này"
+"Cabin: thu, đồng ý, script QC",Day 23,3,"Viết 4 TODO hồ sơ/DMS + 3 luật tùy chọn, mở hết 50 cờ phần A (49 lỗi thật, 1 hợp lệ); luyện từ 26,7%/30,8% lên 100%/100%",Mở video các đoạn chuyển nhãn mắt/gaze của 8 clip DMS để tìm lỗi mà EAR/MAR không thấy; tập kiểm tay có ca hợp lệ đối chứng trước khi tin một luật
